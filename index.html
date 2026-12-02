@@ -73,6 +73,25 @@
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .modal { position: fixed; inset: 0; background: rgba(5,8,20,.8); display: flex; align-items: center; justify-content: center; padding: 16px; }
   .modal .card { max-width: 420px; }
+  /* Recovery sheet: white paper look on screen, the only thing printed. */
+  #sheet { position: fixed; inset: 0; overflow: auto; background: #fff; color: #000; padding: 24px max(16px, env(safe-area-inset-left)); z-index: 20; }
+  #sheet .paper { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; font-size: 15px; }
+  #sheet h1 { color: #000; font-size: 24px; }
+  #sheet .warnbox { border: 4px solid #000; border-radius: 12px; padding: 12px 16px; }
+  #sheet .warnbox b { font-size: 19px; }
+  #sheet .qr { display: flex; justify-content: center; }
+  #sheet .qr svg, #sheet .qr img { width: min(80vw, 380px); height: auto; }
+  #sheet .mono { font-family: var(--mono); word-break: break-all; font-size: 14px; }
+  #sheet ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+  #sheet .actions { display: flex; gap: 8px; }
+  #sheet .actions button { flex: 1; color: #000; box-shadow: inset 0 0 0 1.5px #000; }
+  #sheet .actions button.primary { background: #000; color: #fff; box-shadow: none; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    main > *:not(#sheet) { display: none !important; }
+    #sheet { position: static; padding: 0; }
+    #sheet .actions { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -153,7 +172,35 @@
         <button id="maintBtn">Maintenance 10 min</button>
         <button id="pingBtn">Refresh</button>
       </div>
+      <button id="backupBtn">Print recovery sheet</button>
       <button class="link" id="forgetBtn">Pair a different tablet</button>
+    </div>
+  </section>
+
+  <div class="modal" id="confirmBackup" hidden>
+    <div class="card">
+      <h2>Show the recovery sheet?</h2>
+      <p class="small">The sheet has the tablet's pairing QR code. If your phone is lost, any phone can scan it to take over the tablet and get the parent code.</p>
+      <p class="small"><b>Anyone holding the sheet controls the tablet: keep it away from the children.</b> Print it (or save as PDF from the print screen), then close it.</p>
+      <div class="row"><button class="grow" id="backupNo">Cancel</button><button class="grow primary" id="backupYes">Show sheet</button></div>
+    </div>
+  </div>
+
+  <section id="sheet" hidden>
+    <div class="paper">
+      <h1>Screen Time Lock — recovery sheet</h1>
+      <div class="small" style="color:#000" id="sheetMeta"></div>
+      <div class="warnbox"><b>KEEP THIS AWAY FROM THE CHILDREN</b><br>Anyone with this sheet can unlock and control the tablet. Store it somewhere private, like with important papers.</div>
+      <div class="qr" id="sheetQr"></div>
+      <b>If the parent phone is lost or reset:</b>
+      <ol>
+        <li>On any phone, install Screen Time Admin, or open amritsingh87.github.io/screen-time-admin</li>
+        <li>Tap "Scan tablet code" and scan the QR code above.</li>
+        <li>The new phone now controls the tablet. Its "Parent code" card works with no internet: type the 6 digits on the tablet's lock screen.</li>
+      </ol>
+      <b>Pairing text (type or paste this if the QR can't be scanned):</b>
+      <div class="mono" id="sheetText"></div>
+      <div class="actions"><button id="sheetClose">Close</button><button class="primary" id="sheetPrint">Print</button></div>
     </div>
   </section>
 
@@ -167,6 +214,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 "use strict";
 const RELAY = "https://ntfy.sh";
@@ -387,6 +435,19 @@ $("forgetYes").onclick = () => {
   $("confirmForget").hidden = true; if (es) es.close();
   pairing = null; status = null; statusSeq = 0; store.set("pairing", null); note(""); render();
 };
+$("backupBtn").onclick = () => { $("confirmBackup").hidden = false; };
+$("backupNo").onclick = () => { $("confirmBackup").hidden = true; };
+$("backupYes").onclick = async () => {
+  $("confirmBackup").hidden = true;
+  if (!pairing || typeof qrcode !== "function") return;
+  const q = qrcode(0, "M"); q.addData(pairing.text); q.make();
+  $("sheetQr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  $("sheetText").textContent = pairing.text;
+  $("sheetMeta").textContent = `Printed ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} · tablet: ${pairing.name} · check code ${await fingerprint(pairing)}`;
+  $("sheet").hidden = false; window.scrollTo(0, 0);
+};
+$("sheetPrint").onclick = () => window.print();
+$("sheetClose").onclick = () => { $("sheet").hidden = true; $("sheetQr").textContent = ""; $("sheetText").textContent = ""; };
 $("scanBtn").onclick = () => (scanStream ? stopScan() : startScan());
 $("pasteBtn").onclick = () => pairWith($("pasteBox").value);
 
