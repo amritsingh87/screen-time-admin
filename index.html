@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Screen Time Admin</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Screen Time">
+<meta name="theme-color" content="#0E1630">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<!--
+  Web version of the Screen Time Admin app (for iPhone / any browser).
+  Same protocol as shared/src/.../Protocol.kt: HMAC-SHA256 signed commands on
+  https://ntfy.sh/<topic>-c, signed status from <topic>-s. The pairing key never
+  leaves this browser (localStorage). Keep in sync with Protocol.kt.
+-->
+<style>
+  /* Layout: one centred column of cards, phone-first, matching the Android admin app. */
+  :root {
+    --bg: #0E1630; --card: #1B2547; --gold: #FFD166; --soft: #C9D3F2;
+    --ok: #7BE0A5; --bad: #FF8A8A; --chip: rgba(255,255,255,.13); --white: #FFFFFF;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--white); font-family: var(--font); -webkit-text-size-adjust: 100%; }
+  body {
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  main { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  h1 { color: var(--gold); font-size: 26px; margin: 0; }
+  .sub { color: var(--soft); font-size: 14px; }
+  .card { background: var(--card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .card h2 { color: var(--gold); font-size: 19px; margin: 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.on { background: var(--ok); }
+  .big { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .small { font-size: 14px; color: var(--soft); }
+  .warn { font-size: 14px; color: var(--gold); }
+  .err { font-size: 14px; color: var(--bad); }
+  button {
+    font: inherit; border: 0; border-radius: 14px; padding: 14px; font-size: 16px; cursor: pointer;
+    background: transparent; color: var(--white); box-shadow: inset 0 0 0 1.5px rgba(201,211,242,.45);
+  }
+  button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  button.primary { background: var(--gold); color: var(--bg); box-shadow: none; font-weight: 700; font-size: 18px; }
+  button.danger { background: var(--bad); color: var(--bg); box-shadow: none; font-weight: 700; }
+  button.link { box-shadow: none; color: var(--soft); padding: 8px 4px; font-size: 15px; }
+  button:disabled { opacity: .5; }
+  .picker { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .round { width: 56px; height: 56px; border-radius: 50%; font-size: 28px; padding: 0; background: var(--chip); box-shadow: none; }
+  .mins { width: 180px; text-align: center; font-size: 42px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .chips button { padding: 10px 0; background: var(--chip); box-shadow: none; font-size: 15px; border-radius: 12px; }
+  .chips button.sel { background: var(--gold); color: var(--bg); font-weight: 700; }
+  .three { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px; }
+  .code { font-family: var(--mono); font-size: 40px; font-weight: 700; letter-spacing: .08em; }
+  textarea { width: 100%; min-height: 70px; border-radius: 12px; border: 1px solid rgba(201,211,242,.4); background: rgba(0,0,0,.2); color: var(--white); font: 14px var(--mono); padding: 10px; }
+  video { width: 100%; border-radius: 14px; background: #000; }
+  .spin { width: 16px; height: 16px; border: 2px solid var(--gold); border-right-color: transparent; border-radius: 50%; animation: s 1s linear infinite; flex: none; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .modal { position: fixed; inset: 0; background: rgba(5,8,20,.8); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal .card { max-width: 420px; }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- Pairing screen -->
+  <section id="pairView" hidden>
+    <div class="card">
+      <h1>Screen Time Admin</h1>
+      <p class="sub">Pair with the kids' tablet. On the tablet, open <b>Screen Time Lock</b>: it shows a QR code.</p>
+      <button class="primary" id="scanBtn">Scan tablet code</button>
+      <video id="video" playsinline muted hidden></video>
+      <canvas id="canvas" hidden></canvas>
+      <p class="small">Or paste the pairing text (from the iPhone camera's QR result, or PAIRING-KEY-BACKUP.txt):</p>
+      <textarea id="pasteBox" placeholder="TTL1|ttl-…|…|Kids tablet" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+      <button id="pasteBtn">Pair</button>
+      <p class="err" id="pairErr"></p>
+    </div>
+  </section>
+
+  <!-- Control screen -->
+  <section id="ctrlView" hidden>
+    <div class="row">
+      <div class="grow">
+        <h1>Screen Time Admin</h1>
+        <div class="sub" id="tabletName"></div>
+      </div>
+      <span class="dot" id="onlineDot" title="Relay connection"></span>
+    </div>
+
+    <div class="card" id="statusCard">
+      <div class="big" id="stateText">Waiting for the tablet…</div>
+      <div class="small" id="heardText">Make sure the tablet is on and online.</div>
+      <div id="flags"></div>
+    </div>
+
+    <div class="row" id="noteRow" hidden><span class="spin" id="noteSpin"></span><span class="small" id="noteText"></span></div>
+
+    <div class="card">
+      <h2>Give screen time</h2>
+      <div class="picker">
+        <button class="round" id="minus" aria-label="5 minutes less">−</button>
+        <div class="mins" id="minsText">30 min</div>
+        <button class="round" id="plus" aria-label="5 minutes more">+</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <button class="primary" id="unlockBtn">Unlock for 30 min</button>
+      <div class="three">
+        <button id="add5">+5 min</button>
+        <button id="add15">+15 min</button>
+        <button id="unlimitedBtn">Unlimited</button>
+      </div>
+      <button class="danger" id="lockBtn">Lock now</button>
+    </div>
+
+    <div class="card">
+      <div class="row"><h2 class="grow">Parent code</h2><button class="link" id="codeToggle">Show</button></div>
+      <div id="codeBox" hidden>
+        <div class="code" id="codeText">--- ---</div>
+        <div class="small" id="codeLeft"></div>
+      </div>
+      <p class="small">No internet? Type this on the tablet's lock screen under "Parent code" to unlock for 30 minutes. Each code works once.</p>
+    </div>
+
+    <div class="card">
+      <h2>More</h2>
+      <p class="small">Maintenance mode unlocks the tablet's own settings for 10 minutes (to update, re-pair or remove Screen Time Lock). It doesn't unlock the screen.</p>
+      <div class="row">
+        <button id="maintBtn">Maintenance 10 min</button>
+        <button id="pingBtn">Refresh</button>
+      </div>
+      <button class="link" id="forgetBtn">Pair a different tablet</button>
+    </div>
+  </section>
+
+  <div class="modal" id="confirmForget" hidden>
+    <div class="card">
+      <h2>Forget this tablet?</h2>
+      <p class="small">This page will forget the current tablet. You can pair again with the tablet's QR code (shown in maintenance mode) or the backup pairing text.</p>
+      <div class="row"><button class="grow" id="forgetNo">Cancel</button><button class="grow danger" id="forgetYes">Forget tablet</button></div>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+"use strict";
+const RELAY = "https://ntfy.sh";
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("sta." + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { if (v === null) localStorage.removeItem("sta." + k); else localStorage.setItem("sta." + k, String(v)); } catch {} },
+};
+
+// ---------- protocol (mirror of Protocol.kt) ----------
+function b64urlDecode(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "=";
+  const bin = atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function decodePairing(text) {
+  const p = (text || "").trim().split("|");
+  if (p.length < 4 || p[0] !== "TTL1") return null;
+  if (!/^ttl-[a-z0-9]{16,40}$/.test(p[1])) return null;
+  let secret; try { secret = b64urlDecode(p[2]); } catch { return null; }
+  if (secret.length !== 32) return null;
+  return { text: text.trim(), topic: p[1], secret, name: p.slice(3).join(" ") || "Tablet" };
+}
+const keyCache = new Map();
+async function hmacHex(secret, text) {
+  let key = keyCache.get(secret);
+  if (!key) { key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); keyCache.set(secret, key); }
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+  return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function fingerprint(p) {
+  const buf = new Uint8Array(p.secret.length + p.topic.length);
+  buf.set(p.secret); buf.set(new TextEncoder().encode(p.topic), p.secret.length);
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  const hex = Array.from(h.slice(0, 3), (b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
+  return hex.slice(0, 3) + "-" + hex.slice(3);
+}
+async function encodeCommand(p, seq, cmd, minutes) {
+  const body = `c1.${seq}.${cmd}.${minutes}`;
+  return `${body}.${await hmacHex(p.secret, body)}`;
+}
+async function decodeStatus(p, wire) {
+  const s = (wire || "").trim().split(".");
+  if (s.length !== 7 || s[0] !== "s1") return null;
+  const sig = await hmacHex(p.secret, s.slice(0, 6).join("."));
+  if (sig !== s[6]) return null;
+  if (!["LOCKED", "TIMED", "UNLIMITED"].includes(s[2])) return null;
+  return { seq: Number(s[1]), mode: s[2], left: Number(s[3]), ack: Number(s[4]), flags: s[5] === "-" ? [] : s[5].split("+") };
+}
+async function parentCode(p, nowMs) {
+  const w = Math.floor(nowMs / 600000);
+  const h = await hmacHex(p.secret, `EMERGENCY|${w}`);
+  return String(parseInt(h.slice(0, 8), 16) % 1000000).padStart(6, "0");
+}
+
+// ---------- state ----------
+let pairing = decodePairing(store.get("pairing", ""));
+let status = null, statusAt = 0, statusSeq = 0;
+let pendingSeq = null, pendingAt = 0;
+let minutes = Number(store.get("minutes", 30)) || 30;
+let es = null;
+
+function note(text, spinning) {
+  $("noteRow").hidden = !text;
+  $("noteText").textContent = text || "";
+  $("noteText").className = text && text.startsWith("Couldn't") ? "err" : "small";
+  $("noteSpin").hidden = !spinning;
+}
+
+async function send(cmd, min = 0) {
+  if (!pairing) return;
+  const last = Number(store.get("lastSeq", 0)) || 0;
+  const seq = Math.max(last + 1, Date.now());
+  store.set("lastSeq", seq);
+  note("Sending…", true);
+  try {
+    const r = await fetch(`${RELAY}/${pairing.topic}-c`, { method: "POST", body: await encodeCommand(pairing, seq, cmd, min) });
+    if (!r.ok) throw new Error(r.status);
+    if (cmd === "PING" && status) { note(""); return; }
+    pendingSeq = seq; pendingAt = Date.now();
+    note("Sent. Waiting for the tablet…", true);
+  } catch {
+    note("Couldn't reach the relay. Is this phone online?", false);
+  }
+}
+
+function listen() {
+  if (es) es.close();
+  if (!pairing) return;
+  const p = pairing;
+  es = new EventSource(`${RELAY}/${p.topic}-s/sse?since=12h`);
+  es.onopen = () => $("onlineDot").classList.add("on");
+  es.onerror = () => $("onlineDot").classList.remove("on");
+  es.onmessage = async (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.event !== "message" || p !== pairing) return;
+    const s = await decodeStatus(p, m.message);
+    if (!s || s.seq <= statusSeq) return;
+    statusSeq = s.seq; status = s; statusAt = m.time * 1000;
+    if (pendingSeq && s.ack >= pendingSeq) { pendingSeq = null; note("Tablet confirmed", false); }
+    render();
+  };
+}
+
+// ---------- rendering ----------
+const FLAG_TEXT = {
+  acc: ["The lock guard (accessibility) is OFF on the tablet", true],
+  ovl: ["Backup overlay permission is missing on the tablet", false],
+  bat: ["Tablet battery optimisation may delay commands", false],
+  adm: ["Uninstall protection is off on the tablet", false],
+  maint: ["Maintenance mode is on", false],
+  net: ["It locked itself because it lost its internet connection", true],
+};
+function fmtMinutes(m) { return m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} m`; }
+function fmtAgo(s) { return s < 10 ? "just now" : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; }
+
+function renderStatus() {
+  const st = $("stateText"), heard = $("heardText"), flags = $("flags");
+  flags.textContent = "";
+  if (!status) { st.textContent = "Waiting for the tablet…"; st.style.color = "var(--soft)"; heard.textContent = "Make sure the tablet is on and online."; return; }
+  const ago = Math.max(0, Math.floor((Date.now() - statusAt) / 1000));
+  if (status.mode === "LOCKED") { st.textContent = "Locked"; st.style.color = "var(--bad)"; }
+  else if (status.mode === "UNLIMITED") { st.textContent = "Unlimited"; st.style.color = "var(--ok)"; }
+  else {
+    const left = Math.max(0, status.left - ago);
+    st.textContent = left === 0 ? "Locking…" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+    st.style.color = "var(--gold)";
+  }
+  heard.textContent = `Last heard from the tablet ${fmtAgo(ago)}`;
+  const lines = status.flags.map((f) => FLAG_TEXT[f] || [f, false]);
+  if (status.mode !== "LOCKED" && ago > 180) lines.push(["The tablet seems offline. Without a connection it locks itself after 2 minutes of use.", false]);
+  for (const [text, bad] of lines) {
+    const d = document.createElement("div"); d.className = bad ? "err" : "warn"; d.textContent = "• " + text; flags.appendChild(d);
+  }
+}
+function renderPicker() {
+  $("minsText").textContent = fmtMinutes(minutes);
+  $("unlockBtn").textContent = `Unlock for ${fmtMinutes(minutes)}`;
+  for (const b of $("chips").children) b.classList.toggle("sel", Number(b.dataset.m) === minutes);
+}
+async function renderCode() {
+  if ($("codeBox").hidden || !pairing) return;
+  const now = Date.now(), code = await parentCode(pairing, now);
+  $("codeText").textContent = code.slice(0, 3) + " " + code.slice(3);
+  const left = Math.floor((600000 - (now % 600000)) / 1000);
+  $("codeLeft").textContent = `Changes in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+async function render() {
+  $("pairView").hidden = !!pairing;
+  $("ctrlView").hidden = !pairing;
+  if (!pairing) return;
+  $("tabletName").textContent = `${pairing.name} · ${await fingerprint(pairing)}`;
+  renderStatus(); renderPicker(); renderCode();
+  if (pendingSeq && Date.now() - pendingAt > 20000) {
+    note("No answer from the tablet yet. It may be asleep or offline; it picks up the command when it reconnects (unlocks expire after 15 minutes, Lock never does).", true);
+  }
+}
+
+// ---------- pairing ----------
+async function pairWith(text) {
+  const p = decodePairing(text);
+  if (!p) { $("pairErr").textContent = "That isn't a Screen Time Lock code. It should start with TTL1|"; return false; }
+  pairing = p; store.set("pairing", p.text); store.set("lastSeq", store.get("lastSeq", 0));
+  status = null; statusSeq = 0; $("pairErr").textContent = "";
+  stopScan(); listen(); await render();
+  note(`Paired. Check code on both screens: ${await fingerprint(p)}`, false);
+  send("PING");
+  return true;
+}
+let scanStream = null, scanTimer = null;
+async function startScan() {
+  $("pairErr").textContent = "";
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch {
+    $("pairErr").textContent = "Camera not available here. Open the iPhone Camera app, point it at the tablet's code, copy the text and paste it below.";
+    return;
+  }
+  const v = $("video"); v.srcObject = scanStream; v.hidden = false; await v.play();
+  const c = $("canvas"), ctx = c.getContext("2d", { willReadFrequently: true });
+  scanTimer = setInterval(() => {
+    if (!v.videoWidth || typeof jsQR !== "function") return;
+    c.width = v.videoWidth; c.height = v.videoHeight; ctx.drawImage(v, 0, 0);
+    const r = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    if (r && r.data.startsWith("TTL1|")) pairWith(r.data);
+  }, 250);
+}
+function stopScan() {
+  clearInterval(scanTimer); scanTimer = null;
+  if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+  scanStream = null; $("video").hidden = true;
+}
+
+// ---------- wiring ----------
+for (const m of [15, 30, 45, 60, 90, 120]) {
+  const b = document.createElement("button");
+  b.dataset.m = m; b.textContent = { 60: "1 h", 90: "1½ h", 120: "2 h" }[m] || `${m} m`;
+  b.onclick = () => { minutes = m; store.set("minutes", m); renderPicker(); };
+  $("chips").appendChild(b);
+}
+$("minus").onclick = () => { minutes = Math.max(5, minutes - 5); store.set("minutes", minutes); renderPicker(); };
+$("plus").onclick = () => { minutes = Math.min(600, minutes + 5); store.set("minutes", minutes); renderPicker(); };
+$("unlockBtn").onclick = () => send("UNLOCK", minutes);
+$("add5").onclick = () => send("ADD", 5);
+$("add15").onclick = () => send("ADD", 15);
+$("unlimitedBtn").onclick = () => send("UNLIMITED");
+$("lockBtn").onclick = () => send("LOCK");
+$("maintBtn").onclick = () => send("MAINT", 10);
+$("pingBtn").onclick = () => send("PING");
+$("codeToggle").onclick = () => { const box = $("codeBox"); box.hidden = !box.hidden; $("codeToggle").textContent = box.hidden ? "Show" : "Hide"; renderCode(); };
+$("forgetBtn").onclick = () => { $("confirmForget").hidden = false; };
+$("forgetNo").onclick = () => { $("confirmForget").hidden = true; };
+$("forgetYes").onclick = () => {
+  $("confirmForget").hidden = true; if (es) es.close();
+  pairing = null; status = null; statusSeq = 0; store.set("pairing", null); note(""); render();
+};
+$("scanBtn").onclick = () => (scanStream ? stopScan() : startScan());
+$("pasteBtn").onclick = () => pairWith($("pasteBox").value);
+
+setInterval(() => { if (pairing) { renderStatus(); renderCode(); if (pendingSeq && Date.now() - pendingAt > 20000) render(); } }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && pairing) { listen(); send("PING"); } });
+
+render();
+if (pairing) { listen(); send("PING"); }
+</script>
+</body>
+</html>
