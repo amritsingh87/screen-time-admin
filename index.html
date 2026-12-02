@@ -129,6 +129,15 @@
     </div>
 
     <div class="card">
+      <h2>Find my tablet</h2>
+      <p class="small">Plays a loud hooter on the tablet at full volume for up to a minute, even on silent. Tap "I found it" on the tablet, or Stop here.</p>
+      <div class="row">
+        <button class="primary grow" id="ringBtn">Ring tablet</button>
+        <button class="grow" id="quietBtn">Stop ringing</button>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="row"><h2 class="grow">Parent code</h2><button class="link" id="codeToggle">Show</button></div>
       <div id="codeBox" hidden>
         <div class="code" id="codeText">--- ---</div>
@@ -271,6 +280,7 @@ const FLAG_TEXT = {
   adm: ["Uninstall protection is off on the tablet", false],
   maint: ["Maintenance mode is on", false],
   net: ["It locked itself because it lost its internet connection", true],
+  ring: ["The tablet is ringing (Find my tablet)", false],
 };
 function fmtMinutes(m) { return m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} m`; }
 function fmtAgo(s) { return s < 10 ? "just now" : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; }
@@ -368,6 +378,8 @@ $("unlimitedBtn").onclick = () => send("UNLIMITED");
 $("lockBtn").onclick = () => send("LOCK");
 $("maintBtn").onclick = () => send("MAINT", 10);
 $("pingBtn").onclick = () => send("PING");
+$("ringBtn").onclick = () => send("RING", 1);
+$("quietBtn").onclick = () => send("QUIET");
 $("codeToggle").onclick = () => { const box = $("codeBox"); box.hidden = !box.hidden; $("codeToggle").textContent = box.hidden ? "Show" : "Hide"; renderCode(); };
 $("forgetBtn").onclick = () => { $("confirmForget").hidden = false; };
 $("forgetNo").onclick = () => { $("confirmForget").hidden = true; };
