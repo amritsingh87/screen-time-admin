@@ -178,6 +178,13 @@
       <div id="learn" class="small">Waiting for the tablet…</div>
     </div>
 
+    <div class="card" id="gamesCard">
+      <h2>Games</h2>
+      <div class="small">A grown-up's early release. The game gets it the next time it is open.</div>
+      <div id="grantBtns"></div>
+      <div class="small" id="grantNote"></div>
+    </div>
+
     <div class="card">
       <h2>Find my tablet</h2>
       <p class="small">Plays a loud hooter on the tablet at full volume for up to a minute, even on silent. Tap "I found it" on the tablet, or Stop here.</p>
@@ -594,6 +601,22 @@ $("kqSave").onclick = () => {
   renderKq();
 };
 renderKq();
+// ---- Games: grown-up's early releases (GRANT; packing must match shared/ScreenTimeGrants.kt) ----
+const GRANT_KINDS = [{ game: "Kabir City", what: "jail_free", label: "End jail now" }]; // append only, never reorder
+for (const [ci, child] of KQ_KIDS.entries()) GRANT_KINDS.forEach((k, ki) => {
+  const name = child[0].toUpperCase() + child.slice(1);
+  const b = document.createElement("button"); b.style.width = "100%"; b.style.marginTop = "8px";
+  b.textContent = `${k.game}: ${k.label} · ${name}`;
+  b.onclick = () => {
+    const q = k.what === "jail_free" ? `End ${name}'s jail stay now?` : `${k.game}: ${k.label} for ${name}?`;
+    if (!confirm(`${q}
+
+${k.game} on the tablet gets this the next time it is open.`)) return;
+    send("GRANT", ci | (ki << 2));
+    $("grantNote").textContent = `Sent: ${k.game}: ${k.label} for ${name}.`;
+  };
+  $("grantBtns").appendChild(b);
+});
 $("lockBtn").onclick = () => send("LOCK");
 $("maintBtn").onclick = () => send("MAINT", 10);
 $("pingBtn").onclick = () => send("PING");
