@@ -148,6 +148,16 @@
       <button class="danger" id="lockBtn">Lock now</button>
     </div>
 
+    <div class="card" id="whoCard">
+      <h2>Who is watching</h2>
+      <div class="small">Tablet says:</div>
+      <div id="whoNow" style="font-weight:700">Waiting for the tablet…</div>
+      <div class="chips" id="whoBtns" style="grid-template-columns:1fr 1fr 1.2fr">
+        <button data-v="0">Kabir</button><button data-v="1">Kartik</button><button data-v="2">Ask again</button>
+      </div>
+      <div class="small" id="whoNote"></div>
+    </div>
+
     <div class="card" id="kqCard">
       <h2>Question breaks</h2>
       <div class="chips" id="kqKids" style="grid-template-columns:repeat(2,1fr)">
@@ -549,7 +559,30 @@ function renderLearning(child, name) {
   }
 }
 
+// ---- Who is watching (WHO: 0 kabir, 1 kartik, 2 ask again; status flag ytwho-…) ----
+let whoSent = null;
+function renderWho() {
+  const f = status && status.flags.find((x) => x.startsWith("ytwho-"));
+  const who = f ? f.slice(6) : null;
+  const cap = (c) => c[0].toUpperCase() + c.slice(1);
+  $("whoNow").textContent = !status ? "Waiting for the tablet…" : !who ? "Not shown by this tablet version"
+    : who === "none" ? "Nobody picked: \"Who is watching?\" comes up when YouTube Kids opens"
+    : who === "parent" ? "Parent mode: no question breaks" : cap(who);
+  for (const b of $("whoBtns").children) b.classList.toggle("sel", b.dataset.v !== "2" && KQ_KIDS[Number(b.dataset.v)] === who);
+  const n = $("whoNote"); n.style.color = "";
+  if (whoSent === "none") { n.textContent = who === "none" ? "Done ✓ — the tablet will ask \"Who is watching?\"" : "Sending…"; if (who === "none") n.style.color = "var(--ok)"; }
+  else if (whoSent && whoSent === who) { n.textContent = `Done ✓ — tablet now has ${cap(who)}`; n.style.color = "var(--ok)"; }
+  else if (whoSent) n.textContent = `Switching to ${cap(whoSent)}…`;
+  else n.textContent = "";
+}
+for (const b of $("whoBtns").children) b.onclick = () => {
+  const v = Number(b.dataset.v);
+  whoSent = v < 2 ? KQ_KIDS[v] : "none";
+  send("WHO", v); renderWho();
+};
+
 function renderKq() {
+  renderWho();
   const cur = kqFromStatus(kq.child);
   if (cur && !kq.edited) Object.assign(kq, cur, { custom: ![30, 45, 60].includes(cur.interval) });
   const name = kq.child[0].toUpperCase() + kq.child.slice(1);
